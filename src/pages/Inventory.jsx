@@ -21,6 +21,8 @@ import { useAuth } from '../context/AuthContext';
 export default function Inventory() {
   const { isAdmin, isTeacher } = useAuth();
 
+  const canMakePurchase = isAdmin || isTeacher;
+
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -187,29 +189,56 @@ export default function Inventory() {
     }
   };
 
-  const handleDeleteItem = async (item) => {
-    if (!isAdmin) return;
-    const confirmed = window.confirm(
-      `Adakah anda pasti mahu memadam item "${item.name}" (${item.item_code})?\n\nNota: Item yang sudah mempunyai rekod transaksi belian tidak boleh dipadam demi integriti audit (anda boleh nyahaktifkannya sahaja).`
-    );
-    if (!confirmed) return;
+ 
+const handleDeleteItem = async (item) => {
+  if (!isAdmin) return;
 
-    try {
-      const { error } = await supabase.from('products').delete().eq('id', item.id);
-      if (error) {
-        if (error.code === '23503') {
-          throw new Error(
-            'Item ini mempunyai rekod belian terdahulu dan tidak boleh dipadam. Sila tukar statusnya kepada "Tidak Aktif" melalui butang Edit.'
-          );
-        }
+  const confirmed = window.confirm(
+    `Adakah anda pasti mahu memadam item "${item.name}" (${item.item_code})?\n\nJika item mempunyai rekod belian atau pergerakan stok lama, sistem akan menyahaktifkannya sahaja supaya rekod sejarah tidak hilang.`
+  );
+
+  if (!confirmed) return;
+
+  try {
+    const { error } = await supabase
+      .from('products')
+      .delete()
+      .eq('id', item.id);
+
+    if (error) {
+      // Jika item mempunyai rekod lama, nyahaktifkan sahaja
+      if (error.code === '23503') {
+        const { error: updateError } = await supabase
+          .from('products')
+          .update({ is_active: false })
+          .eq('id', item.id);
+
+        if (updateError) throw updateError;
+
+        setBannerMsg({
+          type: 'success',
+          text: `Item "${item.name}" mempunyai rekod terdahulu. Item telah dinyahaktifkan dan semua rekod lama dikekalkan.`,
+        });
+      } else {
         throw error;
       }
-      setBannerMsg({ type: 'success', text: `Item "${item.name}" telah dipadam.` });
-      await fetchInventoryAndCategories();
-    } catch (err) {
-      setBannerMsg({ type: 'error', text: err.message });
+    } else {
+      setBannerMsg({
+        type: 'success',
+        text: `Item "${item.name}" berjaya dipadam.`,
+      });
     }
-  };
+
+    await fetchInventoryAndCategories();
+
+  } catch (err) {
+    setBannerMsg({
+      type: 'error',
+      text: err.message || 'Gagal memadam atau menyahaktifkan item.',
+    });
+  }
+};
+
 
   // =========================================================================
   // FUNGSI GURU: TROLI BELIAN & PENGESAHAN ATOMIK
@@ -335,7 +364,7 @@ export default function Inventory() {
             </button>
           )}
 
-          {isTeacher && (
+          {canMakePurchase && (
             <button
               onClick={() => setCartDrawerOpen(true)}
               className="relative inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold shadow-md transition"
@@ -421,9 +450,9 @@ export default function Inventory() {
       </div>
 
       {/* Susun Atur Utama: Senarai Item + Panel Troli Sisi (untuk Guru di skrin besar) */}
-      <div className={`grid grid-cols-1 ${isTeacher ? 'xl:grid-cols-12' : ''} gap-6 items-start`}>
+      <div className={`grid grid-cols-1 ${canMakePurchase ? 'xl:grid-cols-12' : ''} gap-6 items-start`}>
         {/* SENARAI ITEM */}
-        <div className={isTeacher ? 'xl:col-span-8' : ''}>
+        <div className={canMakePurchase ? 'xl:col-span-8' : ''}>
           {loading ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
               <div className="w-8 h-8 border-4 border-pasti-green border-t-transparent rounded-full animate-spin mx-auto mb-3" />
@@ -519,48 +548,54 @@ export default function Inventory() {
                         </div>
                       </div>
 
-                      {/* Butang Tindakan mengikut Peranan */}
-                      <div className="mt-4 pt-2">
-                        {isAdmin ? (
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => openEditModal(item)}
-                              className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                              <span>Edit</span>
-                            </button>
-                            <button
-                              onClick={() => handleDeleteItem(item)}
-                              className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 transition"
-                              title="Padam item"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            onClick={() => addToCart(item)}
-                            disabled={outOfStock}
-                            className={`w-full py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
-                              outOfStock
-                                ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                                : 'bg-pasti-green hover:bg-pasti-darkGreen text-white shadow-xs'
-                            }`}
-                          >
-                            <Plus className="w-4 h-4" />
-                            <span>
-                              {outOfStock
-                                ? 'STOK HABIS'
-                                : inCart
-                                ? `TAMBAH LAGI (${inCart.quantity} dlm troli)`
-                                : 'TAMBAH KE TROLI'}
-                            </span>
-                          </button>
-                        )}
+                     {/* Butang Tindakan mengikut Peranan */}
+<div className="mt-4 pt-2 space-y-2">
+
+  {/* Butang Tambah ke Troli untuk Admin dan Guru */}
+  {canMakePurchase && item.is_active && (
+    <button
+      onClick={() => addToCart(item)}
+      disabled={outOfStock}
+      className={`w-full py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+        outOfStock
+          ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+          : 'bg-pasti-green hover:bg-pasti-darkGreen text-white shadow-xs'
+      }`}
+    >
+      <Plus className="w-4 h-4" />
+      <span>
+        {outOfStock
+          ? 'STOK HABIS'
+          : inCart
+          ? `TAMBAH LAGI (${inCart.quantity} dlm troli)`
+          : 'TAMBAH KE TROLI'}
+      </span>
+    </button>
+  )}
+   {/* Butang Pengurusan Item untuk Admin sahaja */}
+  {isAdmin && (
+    <div className="flex items-center gap-2">
+      <button
+        onClick={() => openEditModal(item)}
+        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition"
+      >
+        <Edit3 className="w-3.5 h-3.5" />
+        <span>Edit</span>
+      </button>
+
+      <button
+        onClick={() => handleDeleteItem(item)}
+        className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 transition"
+        title="Padam atau nyahaktif item"
+      >
+        <Trash2 className="w-4 h-4" />
+      </button>
+    </div>
+  )}
+
+</div>
                       </div>
                     </div>
-                  </div>
                 );
               })}
             </div>
@@ -568,7 +603,7 @@ export default function Inventory() {
         </div>
 
         {/* PANEL TROLI TETAP DI SEBELAH KANAN (Desktop - Guru Sahaja) */}
-        {isTeacher && (
+        {canMakePurchase && (
           <div className="hidden xl:block xl:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sticky top-24">
             <CartPanelContent
               cart={cart}
@@ -583,7 +618,7 @@ export default function Inventory() {
       </div>
 
       {/* DRAWER TROLI MOBILE/TABLET (Guru Sahaja) */}
-      {isTeacher && cartDrawerOpen && (
+      {canMakePurchase && cartDrawerOpen && (
         <div className="fixed inset-0 z-50 xl:hidden flex justify-end bg-slate-900/50 backdrop-blur-xs">
           <div className="w-full max-w-md bg-white h-full p-5 flex flex-col shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-3">
@@ -610,7 +645,7 @@ export default function Inventory() {
       )}
 
       {/* BAR TROLI TERAPUNG BAWAH UNTUK TELEFON (Guru Sahaja) */}
-      {isTeacher && cart.length > 0 && (
+      {canMakePurchase && cart.length > 0 && (
         <div className="fixed bottom-0 inset-x-0 z-30 xl:hidden bg-slate-900 text-white px-4 py-3 flex items-center justify-between shadow-lg">
           <div>
             <p className="text-xs text-slate-300">
@@ -630,7 +665,7 @@ export default function Inventory() {
       )}
 
       {/* MODAL SEMAKAN & PENGESAHAN BELIAN (Guru Sahaja) */}
-      {isTeacher && confirmModalOpen && (
+      {canMakePurchase && confirmModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">

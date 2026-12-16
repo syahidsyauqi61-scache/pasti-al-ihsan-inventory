@@ -45,7 +45,10 @@ export default function Dashboard() {
         .select('*, categories(name)')
         .order('name', { ascending: true });
 
-      if (prodErr) throw prodErr;
+      if (prodErr) {
+      console.error('RALAT JADUAL PRODUCTS:', prodErr);
+      throw prodErr;
+      }
       const itemList = prodData || [];
       setProducts(itemList);
 
@@ -124,8 +127,8 @@ export default function Dashboard() {
         setTopSelling(sortedTop);
       }
     } catch (err) {
-      console.error('Ralat memuatkan dashboard:', err);
-      setError('Gagal menyambung ke pangkalan data. Sila semak sambungan internet atau konfigurasi Supabase anda.');
+      console.error('RALAT DASHBOARD SEBENAR:', err);
+      setError(`Ralat Dashboard: ${err.message}`);
     } finally {
       setLoading(false);
     }
